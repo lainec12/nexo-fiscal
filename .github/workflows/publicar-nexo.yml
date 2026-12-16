@@ -1,87 +1,19 @@
-name: Nexo Fiscal - publicar
+name: Nexo Fiscal - testes
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - '**.html'
-      - '**.js'
-      - '**.mjs'
-      - '**.css'
-      - 'data/**'
-      - 'vendor/**'
-      - 'tests/**'
+  pull_request:
+    branches: [main]
 permissions:
-  contents: write
-  pages: write
-  id-token: write
-concurrency:
-  group: nexo-fiscal-pages
-  cancel-in-progress: false
+  contents: read
 jobs:
-  publicar:
-    if: github.repository == 'lainec12/nexo-fiscal'
+  validar:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Extrair pacote inicial verificado
-        shell: bash
-        run: |
-          if [ -f nexo-fiscal-v1.zip ]; then
-            echo 'd5ef1aaa115360e8408def846656639de030e631ad03676bd0c8167c4e6bfbfe  nexo-fiscal-v1.zip' | sha256sum -c -
-            python3 - <<'PY'
-          from pathlib import Path, PurePosixPath
-          from zipfile import ZipFile
-          with ZipFile('nexo-fiscal-v1.zip') as z:
-              total = 0
-              for f in z.infolist():
-                  if f.is_dir():
-                      continue
-                  parts = PurePosixPath(f.filename).parts
-                  if not parts or parts[0] != 'nexo-fiscal' or '..' in parts or len(parts) < 2:
-                      raise ValueError('Caminho invalido no pacote')
-                  if parts[1] in ('.github', '.git'):
-                      continue
-                  p = Path(*parts[1:])
-                  p.parent.mkdir(parents=True, exist_ok=True)
-                  p.write_bytes(z.read(f))
-                  total += 1
-              assert total == 74, total
-          PY
-          fi
-          test -f index.html
-          test -d tests
       - name: Validar os modulos
         run: node --test tests/*.test.mjs
-      - name: Registrar o codigo inicial no repositorio novo
-        shell: bash
-        run: |
-          if [ -f nexo-fiscal-v1.zip ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git rm nexo-fiscal-v1.zip
-            git add -A
-            git commit -m "Publica a base validada do Nexo Fiscal"
-            git push origin HEAD:main
-          fi
-      - uses: actions/configure-pages@v5
-      - name: Preparar os arquivos estaticos
-        run: |
-          mkdir -p _site
-          cp *.html *.mjs *.js *.css _site/
-          cp -r vendor data _site/
-          touch _site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - name: Publicar no GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
