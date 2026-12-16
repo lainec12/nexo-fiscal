@@ -1,0 +1,15 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseMunicipalRows,suggestMapping,extractPdfTable} from '../saam-municipal.mjs';
+const company='12345678000190',other='98765432000100';
+const headers=['Data de competência','Número da NFS-e','CNPJ do prestador','Nome do prestador','Valor bruto do serviço','CNPJ declarante','Município do prestador','UF do prestador','Situação','Descrição'];
+const opts={company,direction:'tomados',mapping:suggestMapping(headers),catalog:{municipalities:[['3550308','São Paulo','SP'],['5208707','Goiânia','GO'],['3304557','Rio de Janeiro','RJ']]}};
+const row=['15/11/2026','123',other,'Fornecedor fictício','1.250,00',company,'São Paulo','SP','Ativa','Serviço de exemplo'];
+test('importa serviço fora de Goiânia, validando o município do participante',()=>{const r=parseMunicipalRows([row],opts);assert.equal(r.notes[0].address.municipality,'3550308');assert.equal(r.notes[0].operation,'0');assert.equal(r.cents,125000)});
+test('não presume cidade sem UF nem usa município do declarante',()=>{const r=parseMunicipalRows([[...row.slice(0,7),'',...row.slice(8)]],opts);assert.equal(r.notes[0].address.municipality,'');assert.equal(r.unknownCities,1)});
+test('recusa data impossível e valor ausente',()=>{const r=[...row];r[0]='31/02/2026';assert.throws(()=>parseMunicipalRows([r],opts),/interrompida/);r[0]=row[0];r[4]='';assert.throws(()=>parseMunicipalRows([r],opts),/interrompida/)});
+test('remove duplicatas exatas, conta canceladas e documentos de outra empresa',()=>{const cancel=[...row];cancel[1]='124';cancel[8]='Cancelada';const outside=[...row];outside[1]='125';outside[5]='11111111000111';const r=parseMunicipalRows([row,row,cancel,outside],opts);assert.equal(r.notes.length,1);assert.equal(r.duplicates,1);assert.equal(r.cancelled,1);assert.equal(r.outside,1)});
+test('recusa a duplicidade conflitante',()=>{const conflict=[...row];conflict[4]='2.000,00';assert.throws(()=>parseMunicipalRows([row,conflict],opts),/duplicidade conflitante/)});
+test('rejeita valor líquido como sugestão de valor bruto e evita reutilizar coluna',()=>{const m=suggestMapping(headers.map((x,i)=>i===4?'Valor líquido':x));assert.equal(m.amount,-1);assert.throws(()=>parseMunicipalRows([row],{...opts,mapping:{...opts.mapping,amount:opts.mapping.number}}),/mesma coluna/)});
+test('PDF tabelado reconhecível respeita posições sem inventar colunas',()=>{const items=[...headers.map((str,i)=>({str,transform:[1,0,0,1,i*90,100]})),...row.map((str,i)=>({str,transform:[1,0,0,1,i*90,80]}))];const p=extractPdfTable([items]);assert.equal(p.rows.length,1);assert.equal(p.rows[0][2],other);assert.throws(()=>extractPdfTable([[{str:'Prefeitura desconhecida',transform:[1,0,0,1,0,10]}]]),/não tem uma tabela/)});
+test('saídas usam tomador como participante e validam cidade correspondente',()=>{const h=headers.map(x=>x.replace(/prestador/g,'tomador'));const r=parseMunicipalRows([row],{...opts,direction:'prestados',mapping:suggestMapping(h,'prestados')});assert.equal(r.notes[0].operation,'1');assert.equal(r.notes[0].id,other);assert.equal(r.notes[0].provider.id,company)});

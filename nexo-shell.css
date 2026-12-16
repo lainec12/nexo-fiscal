@@ -1,0 +1,87 @@
+/* Nexo Fiscal · independent workspace shell */
+:root{--nx-side:248px;--nx-bg:#f4f6fa;--nx-ink:#182846;--nx-muted:#64748b;--nx-accent:#6652b9;--nx-line:#e0e5ed;--nx-card:#fff;--nx-nav:#17263f;--nx-nav-hover:#273a59}
+html[data-theme=dark]{--nx-bg:#111b2e;--nx-ink:#eaf0fb;--nx-muted:#abb8cd;--nx-line:#314158;--nx-card:#1a293f}
+body.nexo-ready{margin-left:var(--nx-side);background:var(--nx-bg);min-width:0}
+.nexo-sidebar{position:fixed!important;top:0;left:0;bottom:0;width:var(--nx-side);height:100dvh;display:flex!important;flex-direction:column;background:var(--nx-nav)!important;color:#e9edf6;z-index:70;border:0!important;backdrop-filter:none!important;padding:20px 13px 10px!important;box-sizing:border-box;overflow:hidden}
+.nexo-sidebar .brand{display:flex;align-items:center;gap:11px;padding:7px 8px 20px;color:white!important;letter-spacing:0;text-decoration:none;font-size:19px;font-weight:800;line-height:1.25}
+.nexo-sidebar .brand-mark{width:37px;height:37px;background:#9f8ce2;color:#17263f;font-size:20px;border-radius:10px;display:grid;place-items:center;margin:0;flex-shrink:0;font-weight:850}
+.nexo-sidebar .brand small{display:block;font-size:10px;font-weight:500;letter-spacing:.02em;color:#b9c7db;margin-top:3px}
+.nexo-nav-search{padding:0 7px 13px}
+.nexo-nav-search input{width:100%;color:#f7f8fe;background:#263955;border:1px solid #40526d;border-radius:8px;padding:9px 10px;font-size:12px;font-family:inherit}
+.nexo-nav-search input::placeholder{color:#c2ccdf}
+.nexo-sidebar .links,.nexo-sidebar .nexo-links{position:static!important;display:flex!important;flex-direction:column;gap:0;max-width:none;width:100%;margin:0;padding:0 4px 8px;overflow:auto;white-space:normal;scrollbar-width:thin;background:none;border:0;flex:1}
+.nexo-nav-group{display:grid;gap:2px;margin:0 0 13px}
+.nexo-nav-group>span{font-size:10px;padding:8px 8px 3px;color:#a6b7d0;font-weight:750;text-transform:uppercase;letter-spacing:.09em}
+.nexo-sidebar .links a,.nexo-sidebar .nexo-links a{display:block;box-sizing:border-box;margin:0;border-radius:7px;font-size:12.5px;font-weight:550;padding:8px 9px;text-decoration:none;color:#e0e7f5!important;line-height:1.4}
+.nexo-sidebar a[aria-current=page]{background:#705bbb!important;color:white!important;font-weight:750}
+.nexo-sidebar .links a:hover,.nexo-sidebar .nexo-links a:hover{background:var(--nx-nav-hover)}
+.nexo-sidebar-bottom{padding:12px 7px;font-size:11px;color:#a8b7ce;border-top:1px solid #344565}
+.nexo-topbar{position:sticky;top:0;z-index:55;min-height:64px;background:var(--nx-card);color:var(--nx-ink);border-bottom:1px solid var(--nx-line);display:flex;align-items:center;gap:14px;padding:10px 23px;box-sizing:border-box}
+.nexo-crumb{font-size:13px;font-weight:750;min-width:100px;flex:1}
+.nexo-context{display:flex;gap:9px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.nexo-context label{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--nx-muted);margin:0}
+.nexo-context select,.nexo-context input{font-size:12px!important;font-family:inherit;border:1px solid var(--nx-line)!important;background:var(--nx-card)!important;color:var(--nx-ink)!important;min-width:0;width:auto!important;max-width:210px;border-radius:7px;padding:8px!important}
+.nexo-context button,.nexo-topbar .theme-btn,.nexo-topbar .menu-btn{font:600 12px/1.3 system-ui;border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-card);color:var(--nx-ink);padding:8px 10px;margin:0}
+.nexo-topbar .menu-btn{display:none}
+.nexo-ready .wrap{width:min(1260px,calc(100% - 44px))}
+.nexo-ready .section{padding:29px 0}
+.nexo-ready .section.alt{background:var(--nx-bg)}
+.nexo-ready .section-head h2{font-size:clamp(1.55rem,2.5vw,2rem)}
+.nexo-ready .card{border-radius:12px;box-shadow:0 2px 8px #18284608}
+.nexo-ready .tab-guide{font-size:.85rem;padding:12px 15px}
+.nexo-ready .disclaimer{left:auto;right:18px;transform:none;width:min(700px,calc(100% - var(--nx-side) - 30px));box-shadow:0 3px 12px #0002;font-size:11px}
+.nexo-ready .footer{padding-bottom:65px}
+.nexo-dashboard{min-height:65vh}
+.nexo-welcome{display:flex;justify-content:space-between;align-items:center;gap:20px;margin-bottom:21px;color:var(--nx-ink)}
+.nexo-welcome h1{font-size:clamp(24px,4vw,34px);line-height:1.17;letter-spacing:-.04em;margin:4px 0 8px}
+.nexo-welcome p{margin:0;color:var(--nx-muted)}
+.nexo-welcome .nexo-eyebrow{font-size:10px;color:var(--nx-accent);font-weight:800;letter-spacing:.12em}
+.nexo-action{background:var(--nx-accent)!important;color:white!important;text-decoration:none;display:inline-block;white-space:nowrap;font-size:13px}
+.nexo-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.nexo-metric{padding:15px;background:var(--nx-card);border:1px solid var(--nx-line);border-radius:11px;min-width:0;color:var(--nx-ink)}
+.nexo-metric span{display:block;font-size:11px;font-weight:650;color:var(--nx-muted);line-height:1.4}
+.nexo-metric strong{font-size:27px;font-weight:800;margin-top:6px;display:block;line-height:1.35}
+.nexo-metric small{display:block;font-size:10px;color:var(--nx-muted)}
+.nexo-work-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:15px;align-items:start}
+.nexo-cardhead{display:flex;gap:10px;justify-content:space-between;align-items:center}
+.nexo-ready .nexo-dashboard h2,.nexo-ready #empresas h2{color:var(--nx-ink);font-size:16px;line-height:1.3;margin:0 0 14px}
+.nexo-cardhead a{font-size:11px;color:var(--nx-accent);text-decoration:none;font-weight:750}
+.nexo-workflow{list-style:none;counter-reset:workflow;padding:0;margin:0}
+.nexo-workflow li{counter-increment:workflow;border-top:1px solid var(--nx-line)}
+.nexo-workflow a{display:block;position:relative;padding:11px 0 11px 34px;color:var(--nx-ink);text-decoration:none;font-size:12px}
+.nexo-workflow a:before{content:counter(workflow);position:absolute;left:0;top:13px;border-radius:50%;background:#ece8fa;color:#5d47b0;width:24px;height:24px;display:grid;place-items:center;font-weight:750}
+.nexo-workflow a small{display:block;color:var(--nx-muted);font-size:11px;margin-top:3px}
+.nexo-section-title{margin:23px 0 0}
+.nexo-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.nexo-quick .card{text-decoration:none;display:flex;flex-direction:column;gap:4px;color:var(--nx-ink);padding:15px}
+.nexo-quick .card:hover{border-color:var(--nx-accent)}
+.nexo-quick .card b{font-size:13px}
+.nexo-quick .card span{font-size:11px;color:var(--nx-muted)}
+.nexo-empty{background:var(--nx-bg);border:1px dashed var(--nx-line);border-radius:8px;padding:24px 16px;text-align:center;color:var(--nx-muted);font-size:12px}
+.nexo-table{width:100%;border-collapse:collapse;font:12px/1.45 system-ui;color:var(--nx-ink)}
+.nexo-table td,.nexo-table th{text-align:left;padding:10px 7px;border-bottom:1px solid var(--nx-line);overflow-wrap:anywhere}
+.nexo-table th{font-size:10px;text-transform:uppercase;color:var(--nx-muted);letter-spacing:.04em}
+.nexo-table button{font:600 11px/1.4 system-ui;padding:6px 8px;color:var(--nx-accent);background:var(--nx-card);border:1px solid var(--nx-line);border-radius:7px;margin:3px 2px}
+.nexo-pill{display:inline-block;border:1px solid var(--nx-line);border-radius:100px;padding:3px 9px;font:600 11px system-ui}
+.nexo-pill.good{color:#167240;background:#ecf8ef;border-color:#b7e4c4}
+.nexo-pill.warning{color:#955600;background:#fff6db;border-color:#efdb9f}
+.nexo-doc-card{margin:14px 0}
+.nexo-ready #empresas label{font-size:12px}
+.nexo-ready #empresas input,.nexo-ready #empresas textarea,.nexo-ready #empresas select{box-sizing:border-box;max-width:100%;width:100%;border:1px solid var(--nx-line);border-radius:8px;background:var(--nx-bg);color:var(--nx-ink);padding:8px;font:inherit}
+.nexo-doc-card #nexo-doc-scope{color:var(--nx-accent);font-size:13px;font-weight:750;padding:8px 0}
+.nexo-import{display:inline-block;margin-left:10px;font-size:12px}
+.nexo-linked-callout{margin:0 auto 19px!important;background:var(--nx-card);padding:15px;border:1px solid var(--nx-line);border-radius:11px;font-size:13px}
+.nexo-linked-callout p{margin:8px 0 0;color:var(--nx-muted)}
+.nexo-subpage header:not(.nexo-sidebar){background:var(--nx-card)!important;color:var(--nx-ink)!important;padding:19px 24px!important;border-bottom:1px solid var(--nx-line)}
+.nexo-subpage header:not(.nexo-sidebar) h1{font-size:clamp(20px,3vw,28px);margin:7px 0;color:var(--nx-ink)!important}
+.nexo-subpage header:not(.nexo-sidebar) a{color:#6652b9!important}
+.nexo-subpage header:not(.nexo-sidebar) p{color:var(--nx-muted)!important}
+.nexo-subpage main{max-width:1320px}
+.nexo-review{display:grid;gap:5px;min-width:150px}
+.nexo-review input,.nexo-review select{width:100%;padding:5px;font:11px system-ui}
+.nexo-workspace-notice{font-size:12px;margin:6px 0;color:var(--nx-muted)}
+@media(max-width:1020px){:root{--nx-side:218px}.nexo-work-grid{grid-template-columns:1fr}.nexo-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.nexo-context label{font-size:0}.nexo-context select,.nexo-context input{max-width:145px}.nexo-crumb{min-width:0}.nexo-ready .wrap{width:calc(100% - 30px)}}
+@media(max-width:760px){body.nexo-ready{margin-left:0}.nexo-sidebar{transform:translateX(-105%);transition:transform .18s ease}.nexo-sidebar:has(.links.show),.nexo-sidebar:has(.nexo-links.show){transform:translateX(0)}.nexo-topbar .menu-btn{display:block}.nexo-topbar{flex-wrap:wrap;padding:8px 10px;gap:8px}.nexo-context{flex:1;justify-content:flex-end}.nexo-crumb{display:none}.nexo-sidebar{z-index:80;width:var(--nx-side)}.nexo-ready .disclaimer{width:calc(100% - 20px);right:10px}.nexo-welcome{flex-wrap:wrap}.nexo-welcome .nexo-action{width:100%;text-align:center}.nexo-quick{grid-template-columns:repeat(2,minmax(0,1fr))}.nexo-context label{font-size:0}.nexo-context select,.nexo-context input{max-width:145px}.nexo-context button{white-space:normal}.nexo-metrics{gap:8px}}
+@media print{.nexo-sidebar,.nexo-topbar,.nexo-review button{display:none!important}body.nexo-ready{margin:0!important}}
+.nexo-sidebar [hidden]{display:none!important}.nexo-workspace-notice{max-width:180px}
+@media(max-width:760px){.nexo-sidebar:has(nav.show) .nexo-nav-search{padding-top:5px}.nexo-sidebar:has(nav.show){overflow:auto}.nexo-sidebar .nexo-close-menu{display:block!important;color:#fff;background:transparent;border:1px solid #7384a0;border-radius:7px;padding:7px;margin:0 8px 8px}}

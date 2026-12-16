@@ -1,0 +1,236 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resumo mensal de serviços | Nexo Fiscal</title>
+<style>:root{font-family:Arial,sans-serif;color:#28213a;background:#f7f4fc}*{box-sizing:border-box}body{margin:0}.top{background:#39245e;color:white;padding:24px max(22px,calc((100vw - 1060px)/2))}.top a{color:#e5d7ff}main{max-width:1060px;margin:28px auto;padding:0 18px}.panel{background:white;border:1px solid #e6dff0;border-radius:17px;padding:24px;margin:18px 0;box-shadow:0 8px 25px #40305b0b}h1{margin:8px 0}h2{margin-top:0}.sub{color:#706680}.upload{display:block;padding:24px;border:2px dashed #ad93d4;border-radius:12px;background:#faf8fe}.row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.btn{border:0;background:#7450b6;color:white;border-radius:10px;padding:12px 17px;font-weight:700;cursor:pointer}.btn:disabled{background:#bbb;cursor:not-allowed}.ghost{background:#ede5f8;color:#4c3476}table{width:100%;border-collapse:collapse}th,td{padding:11px;border-bottom:1px solid #ede6f4;text-align:left}th{background:#f4eefb}.num{text-align:right;font-variant-numeric:tabular-nums}.scroll{overflow-x:auto}.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.kpi{background:#f6efff;border-radius:12px;padding:18px}.kpi strong{display:block;font-size:23px;margin-top:7px}.muted{font-size:13px;color:#706680}.warning{background:#fff4dc;border-radius:10px;padding:13px;margin:12px 0;color:#694910}.hidden{display:none}#status{white-space:pre-wrap}footer{padding:24px;text-align:center;color:#796b8d}@media print{.top a,.upload,.actions,footer{display:none!important}body{background:white}.panel{border:none;box-shadow:none;padding:0}main{max-width:none}.top{padding:12px 0;background:white;color:black}.hidden{display:none!important}}</style>
+<link rel="stylesheet" href="./nexo-shell.css"></head><body><div class="top"><a href="./index.html">← Voltar ao Nexo Fiscal</a><h1>Resumo mensal de serviços prestados</h1><p>Livro de Registro ISSQN • leitura de PDF e conferência mensal</p></div><main>
+<section class="panel"><h2>Importar Livro ISSQN</h2><label class="upload">Selecione um Livro ISSQN / NFS-e em PDF. O sistema identifica colunas e quadros-resumo, sem confundir valor de serviço com ISS.<p><input id="file" type="file" accept=".pdf,application/pdf"></p></label><p class="muted">Processamento no navegador. O arquivo não é enviado a servidor. PDFs digitalizados sem texto selecionável precisam de OCR. Formatos ainda não reconhecidos serão bloqueados, sem gerar totais enganosos.</p><p id="status" role="status">Nenhum arquivo selecionado.</p><div id="audit" class="warning hidden" role="alert"></div></section>
+<section class="panel hidden" id="output"><div class="row" style="justify-content:space-between"><div><h2>Demonstrativo mensal</h2><div id="empresa" class="sub"></div></div><div class="row actions"><button class="btn ghost" id="csv">Exportar CSV</button><button class="btn" id="print">Salvar em PDF / imprimir</button></div></div>
+<div id="warning" class="warning hidden"></div><div class="kpis"><div class="kpi">Serviços válidos<strong id="total"></strong></div><div class="kpi">ISS sem retenção<strong id="issOwn"></strong></div><div class="kpi">ISS retido<strong id="issRet"></strong></div><div class="kpi">Notas válidas<strong id="valid"></strong></div><div class="kpi">Notas anuladas<strong id="void"></strong></div></div><div class="scroll" style="margin-top:18px"><table><thead><tr><th>Competência (emissão)</th><th class="num">Notas válidas</th><th class="num">Serviços prestados</th><th class="num">Notas anuladas</th><th class="num">Valor anulado</th><th class="num">ISS sem retenção</th><th class="num">ISS retido</th><th class="num">ISS total</th></tr></thead><tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div>
+<p class="muted">Critério: soma da coluna Valor Doc. das notas válidas (Exigível ou Operação tributária), agrupadas pelo mês da data de emissão. Notas com situação Anulada são exibidas à parte e excluídas do faturamento. Confira a competência real caso seja diferente da data de emissão.</p>
+<h3>Conferência de alíquota e ISS por nota</h3><p class="muted">O cálculo usa a base tributável identificada no livro; se não estiver disponível, a nota fica como "Não conferida". Informe uma alíquota alternativa apenas para simulação. Nunca sobrescrevemos o documento original.</p><div class="row actions"><span>Notas com alíquota 0% ou não identificada terão um campo individual de simulação na própria linha.</span><button class="btn ghost" id="recalc" type="button">Recalcular</button></div><div class="scroll"><table><thead><tr><th>Nota</th><th>Emissão</th><th class="num">Base ISS</th><th class="num">Alíquota original</th><th>Alíquota simulada (por nota)</th><th class="num">ISS registrado</th><th class="num">ISS calculado</th><th class="num">Diferença</th><th>Situação</th></tr></thead><tbody id="auditRows"></tbody></table></div><p id="auditTotal" class="muted"></p><h3>Notas anuladas identificadas</h3><div class="scroll"><table><thead><tr><th>Emissão</th><th>Número</th><th class="num">Valor</th></tr></thead><tbody id="canceladas"></tbody></table></div></section></main><footer>Nexo Fiscal • Conferência auxiliar — valide os totais com a escrituração antes de declarar.</footer>
+<script type="module">import * as pdfjsLib from "./vendor/pdf.min.mjs";window.pdfjsLib=pdfjsLib;</script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const brnum=s=>Math.round(Number(String(s).replace(/[^\d.,]/g,'').replace(/\./g,'').replace(',','.'))*100);
+const month=k=>k.slice(5)+'/'+k.slice(0,4);
+const meses={janeiro:'01',fevereiro:'02',marco:'03',abril:'04',maio:'05',junho:'06',julho:'07',agosto:'08',setembro:'09',outubro:'10',novembro:'11',dezembro:'12'};
+const norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let summary=[],entries=[],notes=[],verified=false,individual=[];
+function rowsFromContent(tc,scale){
+ const lines=[];
+ for(const t of tc.items){const txt=String(t.str||'').trim();if(!txt)continue;const x=t.transform[4]*scale,y=t.transform[5];
+ let row=lines.find(r=>Math.abs(r.y-y)<3.1);if(!row){row={y,items:[]};lines.push(row)}
+ row.items.push({txt,x})
+ }
+ return lines.sort((a,b)=>b.y-a.y).map(r=>({items:r.items.sort((a,b)=>a.x-b.x),text:r.items.map(t=>t.txt).join(' ')}));
+}
+function firstMoneyAfter(items,minX,maxX){
+ const subset=items.filter(i=>i.x>=minX&&i.x<maxX);
+ const str=subset.map(i=>i.txt).join(' ');
+ const matches=[...str.matchAll(/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*|\d+),\d{2}\b/g)];
+ return matches.length?brnum(matches[0][0]):null;
+}
+function extractSummary(pages){
+ let key=null,found=[],seen=new Set(),issues=[],recognizedMonths=new Set(),periodRows=[],inPeriod=false;
+ const currencyPattern=/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*|\d+),\d{2}\b/g;
+ for(let pi=0;pi<pages.length;pi++){
+  for(const row of pages[pi]){
+   const normalized=norm(row.text);
+   if(/quadro\s+resumo\s*[-–]\s*total\s+periodo\s+informado/.test(normalized)){inPeriod=true;key=null;continue}
+   const periodState=inPeriod&&normalized.match(/^\s*(anulada|exigivel|operacao\s+tribut\w*)/);
+   if(periodState){
+      const vals=[...row.text.matchAll(currencyPattern)].map(m=>brnum(m[0]));
+      if(vals.length>=5 && vals.every(Number.isFinite)){periodRows.push({status:/anulad/.test(periodState[1])?'Anulada':/operacao/.test(periodState[1])?'Operação tributária':'Exigível',cents:vals[0],issOwn:vals[2],issRet:vals[4]})}
+   }
+   const heading=normalized.match(/quadro\s+resumo\s+(janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s*\/\s*(20\d{2})/);
+   if(heading){inPeriod=false;key=heading[2]+'-'+meses[heading[1]];recognizedMonths.add(key);continue}
+   if(!key)continue;
+   const state=normalized.match(/^\s*(anulada|anulado|cancelada|cancelado|exigivel|operacao\s+tribut\w*|tributavel|normal|valida)/);
+   if(!state)continue;
+   const status=/anulad|cancelad/.test(state[1])?'Anulada':/operacao/.test(state[1])?'Operação tributária':'Exigível';
+   // Priorize a linha real de valores do quadro oficial, não alíquota e não o imposto.
+   const values=[...row.text.matchAll(currencyPattern)].map(m=>brnum(m[0]));
+   if(values.length<5){issues.push('Quadro '+key+', situação '+status+': cinco colunas monetárias não reconhecidas.');continue}
+   const [amount,baseOwn,issOwn,baseRet,issRet]=values.slice(0,5);
+   if([amount,baseOwn,issOwn,baseRet,issRet].some(x=>!Number.isFinite(x))){issues.push('Valor ilegível em '+key+', '+status);continue}
+   const id=key+'|'+status;
+   if(seen.has(id)){issues.push('Linha de quadro repetida: '+id);continue}
+   seen.add(id);
+   found.push({key,status,cents:amount,date:'01/'+month(key),num:'Quadro resumo',summary:true,baseOwn,baseRet,issOwn:status==='Anulada'?0:issOwn,issRet:status==='Anulada'?0:issRet});
+  }
+ }
+ for(const m of recognizedMonths)if(!found.some(r=>r.key===m))issues.push('Sem valores reconhecidos em '+m);
+ return {found,issues,recognizedMonths:[...recognizedMonths],periodRows};
+}
+function extractDetail(pages){
+ const out=[],issues=[],seen=new Set();
+ // O modelo Nota Control imprime o cabeçalho apenas na primeira página.
+ // As posições são relativas a 595 pontos de largura (normalizadas por rowsFromContent).
+ // Em modelos desconhecidos a ferramenta NÃO deve adivinhar colunas.
+ const isNotaControl=pages.some(page=>page.some(row=>/nota\s+control/i.test(norm(row.text)))) &&
+   pages.some(page=>page.some(row=>/valor\s+doc/i.test(norm(row.text)) && /aliq|al[ií]q/i.test(norm(row.text))));
+ if(!isNotaControl)return {out,issues:['Modelo diferente do Nota Control: mapeamento de colunas não validado.'],recognized:false,rawDates:0};
+ const moneyCell=(row,lo,hi)=>firstMoneyAfter(row.items,lo,hi);
+ let rawDates=0;
+ for(let pi=0;pi<pages.length;pi++){
+  for(const row of pages[pi]){
+   const at=row.items.find(i=>i.x>=18&&i.x<85&&/^\d{2}\/\d{2}\/20\d{2}$/.test(i.txt));
+   if(!at)continue;
+   // Evitar datas dos campos do cabeçalho administrativo (nº da nota é obrigatório).
+   const number=row.items.find(i=>i.x>=136&&i.x<166&&/^\d{1,9}$/.test(i.txt));
+   if(!number)continue;
+   const statusText=row.items.filter(i=>i.x>=228&&i.x<310).map(i=>i.txt).join(' ');
+   const nstatus=norm(statusText);
+   if(!/anulad|cancelad|exigivel|operacao\s+tribut|tributavel/.test(nstatus)){issues.push('Página '+(pi+1)+', nota '+number.txt+': situação não reconhecida');continue}
+   rawDates++;
+   const cents=moneyCell(row,305,357),base=moneyCell(row,357,406),tax=moneyCell(row,510,593);
+   const rateText=row.items.filter(i=>i.x>=405&&i.x<448).map(i=>i.txt).join(' ');
+   const rateMatch=rateText.match(/(?:^|\s)(\d{1,2}[,.]\d{1,4})(?:\s|$)/);
+   const rate=rateMatch?Number(rateMatch[1].replace(',','.')):null;
+   const retainedText=norm(row.items.filter(i=>i.x>=439&&i.x<470).map(i=>i.txt).join(' '));
+   const ret=retainedText.includes('sim')?true:retainedText.includes('nao')?false:null;
+   if(cents===null||base===null||tax===null||rate===null){issues.push('Página '+(pi+1)+', nota '+number.txt+': valor, base, imposto ou alíquota não identificados; não conciliada');continue}
+   const status=/anulad|cancelad/.test(nstatus)?'Anulada':/operacao/.test(nstatus)?'Operação tributária':'Exigível';
+   const key=at.txt.slice(6)+'-'+at.txt.slice(3,5);
+   const id=number.txt+'|'+at.txt;
+   if(seen.has(id)){issues.push('Nota repetida '+number.txt+' na página '+(pi+1));continue}
+   seen.add(id);
+   out.push({num:number.txt,date:at.txt,key,status,cents,base,rate,tax,retained:ret,issOwn:status==='Anulada'?0:ret===false?tax:0,issRet:status==='Anulada'?0:ret===true?tax:0,
+      sourcePage:pi+1});
+  }
+ }
+ if(rawDates===0)issues.push('Nenhuma nota com campos completos reconhecida.');
+ return {out,issues,recognized:true,rawDates};
+}
+function tally(rows){
+ const map=new Map();
+ for(const n of rows){
+  const m=map.get(n.key)||{key:n.key,valid:0,total:0,void:0,voidTotal:0,issOwn:0,issRet:0,issMissing:false};
+  if(n.status==='Anulada'){m.void++;m.voidTotal+=n.cents}else{m.valid++;m.total+=n.cents;if(n.issOwn==null||n.issRet==null)m.issMissing=true;else{m.issOwn+=n.issOwn;m.issRet+=n.issRet}}
+  map.set(n.key,m)
+ }
+ return [...map.values()].sort((a,b)=>a.key.localeCompare(b.key));
+}
+function compare(summaryRows,detailRows){
+ let mismatches=[];
+ const details=new Map(tally(detailRows).map(m=>[m.key,m]));
+ for(const m of tally(summaryRows)){
+  const d=details.get(m.key);
+  if(!d)continue;
+  if(d.total!==m.total||d.voidTotal!==m.voidTotal)mismatches.push(month(m.key)+': quadro '+money(m.total)+' / notas '+money(d.total)+'; anuladas '+money(m.voidTotal)+' / '+money(d.voidTotal));
+ }
+ return mismatches;
+}
+function cell(tr,x,cls){const td=document.createElement('td');td.textContent=x;if(cls)td.className=cls;tr.append(td)}
+$('file').addEventListener('change',async e=>{
+ const file=e.target.files[0];$('output').classList.add('hidden');$('audit').classList.add('hidden');summary=[];entries=[];notes=[];verified=false;individual=[];manualRates.clear();
+ if(!file)return;
+ $('status').textContent='Lendo '+file.name+'…';
+ if(!window.pdfjsLib){$('status').textContent='Biblioteca PDF indisponível. Recarregue a página.';return}
+ try{
+  pdfjsLib.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.min.mjs';
+  const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
+  let pages=[],company='';
+  for(let n=1;n<=pdf.numPages;n++){
+   const page=await pdf.getPage(n), tc=await page.getTextContent(),scale=595/page.view[2];
+   pages.push(rowsFromContent(tc,scale));
+   if(n===1){const c=pages[0].flatMap(r=>r.items).find(i=>/(?:Ltda|Eireli|S\/A)\b/i.test(i.txt));if(c)company=c.txt}
+   $('status').textContent='Lidas '+n+' de '+pdf.numPages+' páginas…';
+  }
+  const sr=extractSummary(pages),dr=extractDetail(pages);individual=dr.out.filter(n=>n.status!=='Anulada');
+  notes=[...sr.issues,...dr.issues];
+  // Fonte principal: notas individuais completas; resumos somente para confronto.
+  if(dr.recognized && dr.out.length && dr.issues.length===0){
+    entries=dr.out;summary=tally(entries);
+    if(sr.found.length){
+      const foundMonths=new Set(sr.recognizedMonths);
+      const partial=summary.some(m=>!foundMonths.has(m.key)) || sr.issues.length>0;
+      const diffs=compare(sr.found,dr.out);
+      const officialValid=sr.periodRows.filter(x=>x.status!=='Anulada').reduce((a,x)=>a+x.cents,0);
+      const officialCanceled=sr.periodRows.filter(x=>x.status==='Anulada').reduce((a,x)=>a+x.cents,0);
+      const detailValid=summary.reduce((a,x)=>a+x.total,0);
+      const detailCanceled=summary.reduce((a,x)=>a+x.voidTotal,0);
+      const officialComplete=sr.periodRows.some(x=>x.status==='Anulada')&&sr.periodRows.some(x=>x.status==='Exigível');
+      const periodMatches=officialComplete&&officialValid===detailValid&&officialCanceled===detailCanceled;
+      if(partial)notes.push('Leitura parcial de quadros mensais; totais apurados das notas individuais.');
+      notes.push(...diffs.map(x=>'Quadro mensal divergente: '+x));
+      if(periodMatches)notes.push('Total individual conciliado com o Quadro Resumo do Período: '+money(detailValid)+'.');
+      else notes.push('Quadro geral do período ainda não conciliado com as notas.');
+      verified=periodMatches&&!partial&&diffs.length===0;
+    }else{
+      verified=false;notes.push('Notas extraídas, mas quadro-resumo não reconhecido; conferir totais.');
+    }
+  }else if(sr.found.length){
+    // Quadro-resumo é exibido apenas como parcial, sem declarar notas inexistentes.
+    entries=sr.found;summary=tally(sr.found);verified=false;
+    notes.push('Não foi possível ler todas as notas individualmente; exibição preliminar de quadros-resumo.');
+  }else{
+    throw Error('As colunas do PDF não foram reconhecidas com segurança. Confira o layout ou exporte CSV/XLSX. '+dr.issues.slice(0,3).join(' | '));
+  }
+  if(!summary.length)throw Error('Nenhum valor de serviços validado. Revise o leiaute do arquivo.');
+  const total=summary.reduce((n,x)=>n+x.total,0),voidTotal=summary.reduce((n,x)=>n+x.voidTotal,0),issOwn=summary.reduce((n,x)=>n+x.issOwn,0),issRet=summary.reduce((n,x)=>n+x.issRet,0),issAvailable=summary.every(x=>!x.issMissing);
+  const validCount=dr.recognized&&!dr.issues.length?dr.out.filter(x=>x.status!=='Anulada').length:null;
+  const voidCount=dr.recognized&&!dr.issues.length?dr.out.filter(x=>x.status==='Anulada').length:null;
+  $('empresa').textContent=(company||file.name)+' • '+(sr.found.length?'fonte: quadros-resumo':'fonte: notas individuais');
+  $('total').textContent=money(total);$('issOwn').textContent=issAvailable?money(issOwn):'Não identificado';$('issRet').textContent=issAvailable?money(issRet):'Não identificado';$('valid').textContent=validCount===null?'—':validCount;$('void').textContent=voidCount===null?'—':voidCount;
+  $('rows').replaceChildren();
+  for(const m of summary){const tr=document.createElement('tr');const d=dr.recognized&&!dr.issues.length?tally(dr.out).find(x=>x.key===m.key):null;[month(m.key),d?d.valid:'—',money(m.total),d?d.void:'—',money(m.voidTotal),m.issMissing?'—':money(m.issOwn),m.issMissing?'—':money(m.issRet),m.issMissing?'—':money(m.issOwn+m.issRet)].forEach((v,i)=>cell(tr,v,i?'num':''));$('rows').append(tr)}
+  $('foot').replaceChildren();const tr=document.createElement('tr');['TOTAL',validCount===null?'—':validCount,money(total),voidCount===null?'—':voidCount,money(voidTotal),issAvailable?money(issOwn):'—',issAvailable?money(issRet):'—',issAvailable?money(issOwn+issRet):'—'].forEach((v,i)=>{const th=document.createElement('th');th.textContent=v;th.className=i?'num':'';tr.append(th)});$('foot').append(tr);
+  $('canceladas').replaceChildren();for(const n of dr.out.filter(x=>x.status==='Anulada')){const row=document.createElement('tr');[n.date,n.num,money(n.cents)].forEach((v,i)=>cell(row,v,i===2?'num':''));$('canceladas').append(row)}
+  if(!issAvailable)notes.push('ISS de notas sem identificação completa não somado.');
+  if(!verified){$('audit').classList.remove('hidden');$('audit').textContent='RELATÓRIO PRELIMINAR – PENDENTE DE CONCILIAÇÃO. '+notes.slice(0,8).join(' | ')}
+  else if(notes.length){$('audit').classList.remove('hidden');$('audit').textContent='Observações da leitura: '+notes.slice(0,5).join(' | ')}
+  $('warning').classList.toggle('hidden',verified);
+  $('warning').textContent=verified?'':'Resultado em conferência: não utilize em declarações sem validar. '+notes.filter(x=>/diverg/i.test(x)).slice(0,5).join(' | ');
+  $('csv').disabled=!verified;$('print').disabled=!(verified||(dr.recognized&&dr.out.length&&dr.issues.length===0));
+  $('status').textContent=(verified?'Conferência concluída':'Conferência parcial')+': '+(sr.found.length?'quadro-resumo de '+summary.length+' meses':'notas individuais')+' • '+pdf.numPages+' páginas • serviços '+money(total)+'.';
+  renderAudit();$('output').classList.remove('hidden');
+ }catch(err){$('status').textContent='Falha na validação: '+err.message; $('audit').classList.remove('hidden');$('audit').textContent='Não foram gerados valores aproveitáveis. Informe o portal de origem ou disponibilize um exportador em CSV/XLSX.'}
+});
+const manualRates=new Map();
+function renderAudit(){
+ const body=$('auditRows');body.replaceChildren();
+ let checked=0,alerts=0,calculated=0,recorded=0,unknown=0,zeroes=0;
+ for(const n of individual){
+  const row=document.createElement('tr');
+  const id=n.date+'|'+n.num;
+  const original=n.rate;
+  const hasManual=manualRates.has(id);
+  const override=hasManual?manualRates.get(id):null;
+  const applicable=hasManual?override:original;
+  const noRate=original===null||original===0;
+  if(noRate)zeroes++;
+  const baseKnown=n.base!==null&&n.base!==undefined;
+  const taxKnown=n.tax!==null&&n.tax!==undefined;
+  const complete=baseKnown&&taxKnown&&Number.isFinite(applicable)&&applicable>=0&&applicable<=5&&!(!hasManual&&noRate);
+  const expected=complete?Math.round(n.base*applicable/100):null;
+  const delta=complete?expected-n.tax:null;
+  const status=complete?(hasManual?'Simulação — '+(delta===0?'confere':'diferença'):delta===0?'Confere':'Divergência'):(noRate?'Alíquota zero/ausente — conferir fundamento':'Não conferida');
+  if(complete){checked++;calculated+=expected;recorded+=n.tax;if(delta!==0)alerts++}else unknown++;
+  [n.num,n.date,baseKnown?money(n.base):'—',original==null?'—':original.toLocaleString('pt-BR')+'%'].forEach((v,i)=>cell(row,v,i>=2?'num':''));
+  const edit=document.createElement('td');
+  if(noRate){
+   const input=document.createElement('input');input.type='number';input.min='0';input.max='5';input.step='0.01';input.placeholder='Por nota';input.value=hasManual?String(override):'';
+   input.style.width='98px';input.style.padding='6px';input.setAttribute('aria-label','Alíquota simulada da nota '+n.num);
+   input.addEventListener('change',()=>{
+    const v=input.value.trim();if(!v){manualRates.delete(id)}
+    else{const value=Number(v);if(!Number.isFinite(value)||value<0||value>5){alert('Informe alíquota entre 0% e 5% para esta nota.');return}manualRates.set(id,value)}
+    renderAudit()
+   });edit.append(input);
+  }else edit.textContent='—';
+  row.append(edit);
+  [taxKnown?money(n.tax):'—',expected===null?'—':money(expected),delta===null?'—':money(delta),status].forEach((v,i)=>cell(row,v,i<3?'num':''));
+  body.append(row);
+ }
+ $('auditTotal').textContent='Notas com cálculo conferido: '+checked+' de '+individual.length+' • Diferenças: '+alerts+' • Pendente de análise: '+unknown+' • Alíquotas zero/ausentes: '+zeroes+'. ISS informado nas conferidas: '+money(recorded)+'; ISS recalculado: '+money(calculated)+'. Simulações não alteram o livro original.';
+}
+$('recalc').addEventListener('click',renderAudit);
+$('print').addEventListener('click',()=>{if(!$('print').disabled)window.print()});
+$('csv').addEventListener('click',()=>{
+ if(!verified||!summary.length)return;
+ const data=[['Mes','Notas validas','Servicos prestados (R$)','Notas anuladas','Valor anulado (R$)','ISS sem retencao (R$)','ISS retido (R$)','ISS total (R$)'],...summary.map(m=>[month(m.key),'',String((m.total/100).toFixed(2)).replace('.',','),'',String((m.voidTotal/100).toFixed(2)).replace('.',','),m.issMissing?'':String((m.issOwn/100).toFixed(2)).replace('.',','),m.issMissing?'':String((m.issRet/100).toFixed(2)).replace('.',','),m.issMissing?'':String(((m.issOwn+m.issRet)/100).toFixed(2)).replace('.',',')])];
+ const csv='\ufeff'+data.map(a=>a.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='nexofiscal-servicos-prestados.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+});
+})();
+</script><script type="module" src="./nexo-shell.mjs"></script></body></html>

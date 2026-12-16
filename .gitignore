@@ -1,0 +1,11 @@
+_site/
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+backups/
+documentos-clientes/
