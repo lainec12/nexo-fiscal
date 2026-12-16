@@ -1,5 +1,6 @@
-import {fields as municipalFields,suggestMapping,parseMunicipalRows,extractPdfTable} from './saam-municipal.mjs?v=20261216';
-import {createRestDraft,draftFromLegacy,draftFromText,draftFromOCR,extractRestHeader} from './saam-rest.mjs?v=20261216';
+import {fields as municipalFields,suggestMapping,parseMunicipalRows,extractPdfTable} from './saam-municipal.mjs?v=20261216-status';
+import {createRestDraft,draftFromLegacy,draftFromText,draftFromOCR,extractRestHeader} from './saam-rest.mjs?v=20261216-status';
+import {classifyStatus,excludedStatus,extractTextStatus} from './saam-status.mjs?v=20261216';
 import {mostrarPrestadores} from './prestadores.mjs?v=pdf1';
 import {loadMunicipalities,resolveMunicipality} from './municipios.mjs?v=20261111-ibge';
 import {parseSaamXml,prepareSaamXml} from './saam-xml.mjs?v=20261111-cnpj';
@@ -46,9 +47,9 @@ export function parseServices(lines) {
   if (!/servi[cç]os contratados/i.test(text)) throw new Error('Selecione o Livro de ISSQN de Serviços Contratados.');
   const ownId = companyFromBook(lines);
   const pattern = new RegExp('^(\\d{2}/\\d{2}/\\d{4})\\s+(?:NFS-e|Nota Fiscal de S).*?\\s+(\\d+)\\s+(' + documentId.source + ')\\s+(.+?)\\s+R\\$\\s*([\\d.,]+)', 'i');
-  const notes = lines.map(line => line.trim().match(pattern)).filter(Boolean).map(([, date, number, document, name, value]) => {
-    const id=cleanDocument(document);
-    return {date,number,id,name,operation:'0',provider:{id,name},amount:Number(value.replace(/\./g,'').replace(',','.'))};
+  const notes = lines.map(line => line.trim()).flatMap(line=>{
+    const match=line.match(pattern);if(!match)return [];const [, date, number, document, name, value]=match,id=cleanDocument(document);
+    return [{date,number,id,name,operation:'0',provider:{id,name},amount:Number(value.replace(/\./g,'').replace(',','.')),status:extractTextStatus(line.slice(match[0].length))}];
   });
   const expected = text.match(/Total Registros\s*:\s*(\d+)/i)?.[1];
   const expectedTotal = text.match(/Total Geral\s*:\s*R\$\s*([\d.,]+)/i)?.[1];
@@ -238,45 +239,18 @@ function setup(root) {
     return {headers,name,defaults,rows:data};
   }
 
-  get('saam-pdf').onchange = event => action(async () => {
-    const file = event.target.files[0];
-    if (!file) return;
-    // Load the workbook library while the user imports and reviews the PDF.
-    void xlsx().catch(() => {});
-    records = []; selected = []; participants = [];
-    companyCnpj = '';
-    get('saam-company').textContent = '';
-    get("saam-confirm").checked = false;
-    grids.f100.replaceChildren(); grids.p150.replaceChildren();
-    get('saam-prestadores').replaceChildren();
-    get('saam-xml-errors').textContent='';
-    status.textContent = 'Lendo o PDF no navegador…';
-    const lib = await import('./vendor/pdf.min.mjs');
-    lib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs',import.meta.url).href;
-    const pdf = await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;
-    let parsed;
-    try {
-      const lines = [];
-      for (let i=1;i<=pdf.numPages;i++) {
-        const content = await (await pdf.getPage(i)).getTextContent();
-        lines.push(...groupLines(content.items));
-      }
-      parsed = parseServices(lines);
-      const selectedCompany=cleanDocument(get('saam-xml-company').value.trim());if(selectedCompany&&selectedCompany!==parsed.ownId)throw Error('O CNPJ do PDF não corresponde à empresa selecionada.');
-    } finally { await pdf.destroy(); }
-    applyParsed(parsed,'PDF');
-  });
+  get('saam-pdf').onchange = event => {const files=[...event.target.files];event.target.value='';void importRest(files)};
 
   // Universal municipal import: all extraction produces reviewable draft records.
   const municipalStatus=get('saam-municipal-status'),municipalMap=get('saam-municipal-map'),restSource=get('saam-rest-source'),restDrop=get('saam-rest-drop');
   let municipalData=null,restBusy=false,sourceURLs=[];
   const clearSources=()=>{for(const url of sourceURLs)URL.revokeObjectURL(url);sourceURLs=[];restSource.replaceChildren()};
   const isImage=f=>f.type.startsWith('image/')||/\.(?:jpe?g|png|webp|bmp)$/i.test(f.name);
-  function showText(text){
+  function showText(text,allowReextract=true){
     if(!text)return;
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Texto reconhecido (conferência)';
-    const area=document.createElement('textarea');area.className='field';area.rows=8;area.style.width='100%';area.value=text;area.setAttribute('aria-label','Texto reconhecido do relatório REST');
-    const btn=document.createElement('button');btn.type='button';btn.className='field';btn.textContent='Reextrair do texto editado';btn.onclick=()=>{municipalData={...draftFromText(area.value),isPdf:true};if(!municipalData.rows.length)municipalData.rows.push(municipalData.headers.map(()=>''));drawMunicipalMap();municipalStatus.textContent='Rascunho atualizado. Confira as linhas contra o original.'};details.append(summary,area,btn);restSource.append(details);
+    const area=document.createElement('textarea');area.className='field';area.rows=8;area.style.width='100%';area.value=text;area.readOnly=!allowReextract;area.setAttribute('aria-label','Texto reconhecido do relatório REST');
+    const btn=document.createElement('button');btn.type='button';btn.className='field';btn.textContent='Reextrair do texto editado';btn.onclick=()=>{municipalData={...draftFromText(area.value),isPdf:true};if(!municipalData.rows.length)municipalData.rows.push(municipalData.headers.map(()=>''));drawMunicipalMap();municipalStatus.textContent='Rascunho atualizado. Confira as linhas contra o original.'};details.append(summary,area);if(allowReextract)details.append(btn);else{const note=document.createElement('p');note.className='fine';note.textContent='Corrija os campos na tabela abaixo para preservar a situação reconhecida na imagem.';details.append(note)}restSource.append(details);
   }
   function showImages(files){
     if(!files.length)return;const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Ver fotos originais ('+files.length+')';details.append(summary);
@@ -299,20 +273,20 @@ function setup(root) {
     if(files.length>1&&!images){municipalStatus.textContent='Envie uma planilha ou PDF por vez; várias fotos podem ser enviadas juntas.';return}
     restBusy=true;municipalMap.replaceChildren();municipalData=null;clearSources();municipalStatus.textContent='Lendo o arquivo…';
     const direction=get('saam-xml-direction').value,force=get('saam-rest-force-ocr').checked;
-    let engine=null,recognized=[],confidence=[],draftRows=[],ocrLabel='';
+    let engine=null,recognized=[],confidence=[],draftRows=[],statusSources=[],ocrLabel='';
     const readImage=async (canvas,label)=>{
       ocrLabel=label;municipalStatus.textContent='Preparando leitor OCR · '+label+'…';
       const {createRestOcr}=await import('./saam-ocr.mjs?v=20261216');
       engine??=await createRestOcr(m=>{municipalStatus.textContent=ocrLabel+' · '+(m.status==='recognizing text'?'reconhecendo texto': 'carregando leitor OCR')+' '+Math.round((m.progress||0)*100)+'%';});
-      const data=await engine.read(canvas),draft=draftFromOCR(data,direction);
-      recognized.push(draft.text);draftRows.push(...draft.rows);if(draft.confidence!==null)confidence.push(draft.confidence);
+      const data=await engine.read(canvas),draft=draftFromOCR(data,direction,canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height));
+      recognized.push(draft.text);draftRows.push(...draft.rows);statusSources.push(...draft.statusSources);if(draft.confidence!==null)confidence.push(draft.confidence);
     };
     try{
       const f=files[0];
       if(images){
         showImages(files);const {prepareImage}=await import('./saam-ocr.mjs?v=20261216');
         for(const [i,file] of files.entries()){const canvas=await prepareImage(file);try{await readImage(canvas,'Imagem '+(i+1)+'/'+files.length)}finally{canvas.width=canvas.height=0}}
-        municipalData=createRestDraft();municipalData.rows=draftRows;municipalData.control=extractRestHeader(recognized.join('\n\n'));showText(recognized.join('\n\n'));
+        municipalData=createRestDraft();municipalData.rows=draftRows;municipalData.statusSources=statusSources;municipalData.control=extractRestHeader(recognized.join('\n\n'));showText(recognized.join('\n\n'),false);
       }else if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){
         const lib=await import('./vendor/pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.min.mjs',import.meta.url).href;
         const pdf=await lib.getDocument({data:new Uint8Array(await f.arrayBuffer()),isEvalSupported:false}).promise;
@@ -323,7 +297,7 @@ function setup(root) {
           if(scan){
             if(pdf.numPages>25)throw Error('Para PDFs escaneados, divida o relatório em lotes de até 25 páginas.');
             for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i),base=page.getViewport({scale:1}),viewport=page.getViewport({scale:Math.min(3,3000/Math.max(base.width,base.height))}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);try{await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;await readImage(canvas,'Página '+i+'/'+pdf.numPages)}finally{canvas.width=canvas.height=0;page.cleanup()}}
-            municipalData=createRestDraft();municipalData.rows=draftRows;municipalData.control=extractRestHeader(recognized.join('\n\n'));showText(recognized.join('\n\n'));
+            municipalData=createRestDraft();municipalData.rows=draftRows;municipalData.statusSources=statusSources;municipalData.control=extractRestHeader(recognized.join('\n\n'));showText(recognized.join('\n\n'),false);
           }else{
             // Preserve specialized extraction whenever the original Goiânia report is recognized.
             if(direction==='tomados')try{const parsed=parseServices(lines),own=cleanDocument(get('saam-xml-company').value.trim());if(!own)get('saam-xml-company').value=parsed.ownId;else if(own!==parsed.ownId)throw Error('Empresa diferente');if(!own||own===parsed.ownId)municipalData=draftFromLegacy(parsed)}catch{}
@@ -341,7 +315,7 @@ function setup(root) {
       if(!municipalData.rows.length){manualDraft('Não consegui identificar linhas automaticamente. Confira a imagem ou o texto reconhecido e complete os campos.');return}
       drawMunicipalMap();
       municipalStatus.textContent=municipalData.rows.length+' linha(s) sugerida(s). '+(confidence.length?'Confiança média do OCR: '+Math.round(confidence.reduce((a,b)=>a+b,0)/confidence.length)+'%. ':'')+'Confira todas as linhas, documentos, valores e situação no original.';
-    }catch(err){if(!municipalData){if(recognized.length)showText(recognized.join('\n\n'));manualDraft('Não foi possível completar a leitura: '+err.message+' Preencha manualmente ou tente outro arquivo.')}else municipalStatus.textContent=err.message}
+    }catch(err){if(!municipalData){if(recognized.length)showText(recognized.join('\n\n'),false);manualDraft('Não foi possível completar a leitura: '+err.message+' Preencha manualmente ou tente outro arquivo.')}else municipalStatus.textContent=err.message}
     finally{if(engine)await engine.close().catch(()=>{});restBusy=false}
   }
   get('saam-municipal-file').onchange=e=>{const files=[...e.target.files];e.target.value='';void importRest(files)};
@@ -351,32 +325,59 @@ function setup(root) {
   get('saam-xml-direction').addEventListener('change',()=>{if(municipalData)drawMunicipalMap()});
   function drawMunicipalMap(){
     const {headers,rows}=municipalData;municipalMap.replaceChildren();
+    const detectedMapping=municipalData.mapping||suggestMapping(headers,get('saam-xml-direction').value);
+    if(detectedMapping.status<0){const idx=headers.length;headers.push('Situação conferida');for(const row of rows)row[idx]='';municipalData.mapping={...detectedMapping,status:idx};}
+    municipalData.statusSources??=rows.map(()=> 'texto ou conferência');
     const grid=document.createElement('div');grid.className='grid grid-3';const mapping=municipalData.mapping||suggestMapping(headers,get('saam-xml-direction').value),controls={};
     const required=['date',...(!municipalData.isDraft?['number']:[]),'participant','name','amount'];
-    for(const [k,label] of municipalFields){const wrap=document.createElement('label'),s=document.createElement('select');s.className='field';s.setAttribute('aria-label',label);s.add(new Option('Não informado','-1'));headers.forEach((x,i)=>s.add(new Option(x||'Coluna '+(i+1),String(i))));s.value=String(mapping[k]??-1);wrap.textContent=label+(required.includes(k)?' *':'');wrap.append(s);controls[k]=s;grid.append(wrap)}
+    for(const [k,label] of municipalFields){const wrap=document.createElement('label'),s=document.createElement('select');s.className='field';s.setAttribute('aria-label',label);s.add(new Option('Não informado','-1'));headers.forEach((x,i)=>s.add(new Option(x||'Coluna '+(i+1),String(i))));s.value=String(mapping[k]??-1);if(k==='status')s.disabled=true;wrap.textContent=label+(required.includes(k)?' *':'');wrap.append(s);controls[k]=s;grid.append(wrap)}
     const mapDetails=document.createElement('details'),mapSummary=document.createElement('summary');mapSummary.textContent='Mapear colunas do relatório';mapDetails.open=!municipalData.isDraft;mapDetails.append(mapSummary,grid);
-    const reviewHeading=document.createElement('h3');reviewHeading.textContent='Revisão dos lançamentos';const instruction=document.createElement('p');instruction.className='fine';instruction.textContent='Edite as células, adicione linhas ausentes ou remova linhas que não sejam notas. Campos em branco não são preenchidos por suposição. Revise a data da operação (a emissão é uma sugestão quando não há data de operação), cancelamentos e notas substituídas.';
+    const reviewHeading=document.createElement('h3');reviewHeading.textContent='Revisão dos lançamentos';const instruction=document.createElement('p');instruction.className='fine';instruction.textContent='Confira a coluna Situação. Apenas notas ativas são lançadas; canceladas, substituídas e inutilizadas ficam fora do F100. Notas pendentes precisam de confirmação individual antes de gerar os arquivos.';
     let page=0;const size=30,scroll=document.createElement('div');scroll.className='saam-grid';scroll.setAttribute('tabindex','0');scroll.setAttribute('aria-label','Prévia editável do relatório REST');const nav=document.createElement('div');nav.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0';
     const prev=document.createElement('button'),next=document.createElement('button'),add=document.createElement('button'),counter=document.createElement('span');
     for(const [btn,label] of [[prev,'Anterior'],[next,'Próxima'],[add,'Adicionar linha']]){btn.type='button';btn.className='field';btn.textContent=label}nav.append(prev,counter,next,add);
     const confirmed=document.createElement('input');confirmed.type='checkbox';
+    const summary=document.createElement('div');summary.style.cssText='display:flex;gap:12px;flex-wrap:wrap;margin:12px 0';summary.setAttribute('role','status');
+    const statusIndex=mapping.status,states=['Pendente','Ativa','Cancelada','Substituída','Inutilizada'];
+    function updateSummary(){
+      const stats={Ativa:0,Pendente:0,excluidas:0};let cents=0;
+      rows.forEach(r=>{if(!r.some(v=>String(v??'').trim()))return;const st=classifyStatus(r[statusIndex]);if(st==='Ativa'){stats.Ativa++;const raw=String(r[Number(controls.amount.value)]??'').replace(/^R\$\s*/,'').trim();const n=Number(raw.includes(',')?raw.replace(/\./g,'').replace(',','.'):raw);if(Number.isFinite(n))cents+=Math.round(n*100)}else if(excludedStatus(st))stats.excluidas++;else stats.Pendente++});
+      summary.replaceChildren();for(const [title,val,color,bg] of [['Ativas',stats.Ativa,'#12834e','#12834e16'],['Excluídas do F100',stats.excluidas,'#c13b43','#c13b4316'],['Pendentes',stats.Pendente,'#a36c1c','#a36c1c16']]){const item=document.createElement('span');item.style.cssText='padding:8px 12px;border:1px solid '+color+';background:'+bg+';border-radius:8px;font-weight:700';item.textContent=title+': '+val;summary.append(item)}
+      const total=document.createElement('span');total.style.cssText='padding:8px 12px;font-weight:700';total.textContent='Total ativo: '+(cents/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});summary.append(total);
+      return stats;
+    }
     function renderRows(){
       const totalPages=Math.max(1,Math.ceil(rows.length/size));page=Math.max(0,Math.min(page,totalPages-1));
       const table=document.createElement('table'),head=table.createTHead().insertRow();for(const h of ['Linha',...headers,'Ações']){const th=document.createElement('th');th.scope='col';th.textContent=h;head.append(th)}
-      const body=table.createTBody();rows.slice(page*size,(page+1)*size).forEach((r,i)=>{const index=page*size+i,tr=body.insertRow();tr.insertCell().textContent=String(index+1);headers.forEach((h,col)=>{const input=document.createElement('input');input.value=r[col]??'';input.setAttribute('aria-label',(h||'Coluna '+(col+1))+', linha REST '+(index+1));input.oninput=()=>{r[col]=input.value;confirmed.checked=false};tr.insertCell().append(input)});const del=document.createElement('button');del.type='button';del.className='field';del.textContent='Remover';del.setAttribute('aria-label','Remover linha REST '+(index+1));del.onclick=()=>{rows.splice(index,1);confirmed.checked=false;renderRows()};tr.insertCell().append(del)});
-      scroll.replaceChildren(table);counter.textContent='Página '+(page+1)+' de '+totalPages+' · '+rows.length+' linha(s)';prev.disabled=page===0;next.disabled=page>=totalPages-1;
+      const body=table.createTBody();rows.slice(page*size,(page+1)*size).forEach((r,i)=>{
+        const index=page*size+i,tr=body.insertRow();tr.insertCell().textContent=String(index+1);
+        const st=classifyStatus(r[statusIndex]);if(excludedStatus(st))tr.style.background='rgba(193,59,67,.08)';else if(st==='Pendente')tr.style.background='rgba(163,108,28,.08)';
+        headers.forEach((h,col)=>{
+          if(col===statusIndex){
+            const td=tr.insertCell(),select=document.createElement('select');select.className='field';select.setAttribute('aria-label','Situação da nota, linha REST '+(index+1));
+            for(const value of states)select.add(new Option(value,value));select.value=st;
+            const source=document.createElement('small');source.style.cssText='display:block;margin:4px 0;white-space:normal;max-width:185px';source.textContent=municipalData.statusSources[index]||'a conferir';source.title=String(r[col]??'');
+            select.onchange=()=>{if(excludedStatus(st)&&!excludedStatus(select.value)&&!confirm('A nota estava marcada como excluída. Você confirmou no documento original que a situação correta é outra?')){select.value=st;return}r[col]=select.value;municipalData.statusSources[index]='conferência manual';confirmed.checked=false;renderRows()};
+            td.append(select,source);return;
+          }
+          const input=document.createElement('input');input.value=r[col]??'';input.setAttribute('aria-label',(h||'Coluna '+(col+1))+', linha REST '+(index+1));input.oninput=()=>{r[col]=input.value;confirmed.checked=false;updateSummary()};tr.insertCell().append(input)
+        });
+        const del=document.createElement('button');del.type='button';del.className='field';del.textContent=excludedStatus(st)?'Excluída':'Remover';del.disabled=excludedStatus(st);del.setAttribute('aria-label','Remover linha REST '+(index+1));del.onclick=()=>{rows.splice(index,1);municipalData.statusSources.splice(index,1);confirmed.checked=false;renderRows()};tr.insertCell().append(del)
+      });
+      scroll.replaceChildren(table);counter.textContent='Página '+(page+1)+' de '+totalPages+' · '+rows.length+' linha(s)';prev.disabled=page===0;next.disabled=page>=totalPages-1;updateSummary();
     }
-    prev.onclick=()=>{page--;renderRows()};next.onclick=()=>{page++;renderRows()};add.onclick=()=>{rows.push(headers.map(()=>''));page=Math.floor((rows.length-1)/size);confirmed.checked=false;renderRows()};
-    for(const s of Object.values(controls))s.onchange=()=>{confirmed.checked=false};
+    prev.onclick=()=>{page--;renderRows()};next.onclick=()=>{page++;renderRows()};add.onclick=()=>{rows.push(headers.map(()=>''));municipalData.statusSources.push('a conferir');page=Math.floor((rows.length-1)/size);confirmed.checked=false;renderRows()};
+    for(const s of Object.values(controls))s.onchange=()=>{confirmed.checked=false;updateSummary()};
     renderRows();
-    const controlCount=document.createElement('input'),controlTotal=document.createElement('input');controlCount.type='number';controlCount.min='1';controlCount.step='1';controlCount.className='field';controlCount.placeholder='Quantidade ativa';controlCount.setAttribute('aria-label','Quantidade de notas ativas no relatório');controlTotal.type='text';controlTotal.className='field';controlTotal.placeholder='Ex.: 1234,50';controlTotal.setAttribute('aria-label','Total bruto das notas ativas no relatório');controlCount.value=municipalData.control?.count||'';controlTotal.value=municipalData.control?.total||'';
+    const controlCount=document.createElement('input'),controlTotal=document.createElement('input');controlCount.type='number';controlCount.min='1';controlCount.step='1';controlCount.className='field';controlCount.placeholder='Quantidade ativa';controlCount.setAttribute('aria-label','Quantidade de notas ativas no relatório');controlTotal.type='text';controlTotal.className='field';controlTotal.placeholder='Ex.: 1234,50';controlTotal.setAttribute('aria-label','Total bruto das notas ativas no relatório');const initial=updateSummary();if(!initial.excluidas&&!initial.Pendente){controlCount.value=municipalData.control?.count||'';controlTotal.value=municipalData.control?.total||'';}
     const controlsWrap=document.createElement('div');controlsWrap.className='grid grid-2';const lCount=document.createElement('label'),lTotal=document.createElement('label');lCount.textContent='Quantidade de notas ativas conferidas'+(municipalData.isPdf?' *':'');lTotal.textContent='Total bruto ativo conferido (R$)'+(municipalData.isPdf?' *':'');lCount.append(controlCount);lTotal.append(controlTotal);controlsWrap.append(lCount,lTotal);
-    const scope=document.createElement('p');scope.className='fine';scope.textContent='Se a foto mostrar apenas parte do relatório, confira a quantidade e o total das notas visíveis neste lote. Não considere este lote como o relatório completo.';
+    const scope=document.createElement('p');scope.className='fine';scope.textContent='Informe apenas quantidade e valor das notas ativas, sem as excluídas. Se o original mostrar somente o total geral (inclusive canceladas), confirme a conferência individual do lote.';
     const missingNumber=document.createElement('input');missingNumber.type='checkbox';const missingLabel=document.createElement('label');missingLabel.append(missingNumber,document.createTextNode(' O relatório não exibe o número de algumas NFS-e. Autorizo usar somente os dados visíveis, sem inventar números.'));const missingP=document.createElement('p');missingP.append(missingLabel);missingP.hidden=!municipalData.isDraft;
     const noTotal=document.createElement('input');noTotal.type='checkbox';const noTotalLabel=document.createElement('label');noTotalLabel.append(noTotal,document.createTextNode(' O original não apresenta quantidade ou total bruto ativo. Conferi cada lançamento visível neste lote.'));const noTotalP=document.createElement('p');noTotalP.append(noTotalLabel);noTotalP.hidden=!municipalData.isPdf;
     const label=document.createElement('label');label.append(confirmed,document.createTextNode(' Conferi todas as linhas deste lote no original, inclusive empresa, contraparte, movimento, datas, valores, cancelamentos e possíveis notas ausentes.'));const p=document.createElement('p');p.append(label);
     const run=document.createElement('button');run.type='button';run.className='primary';run.textContent='Gerar F100 e 0150 com as linhas revisadas';run.onclick=async()=>{try{
       if(!confirmed.checked)throw Error('Confirme a revisão dos dados antes da importação.');
+      if(updateSummary().Pendente)throw Error('Há notas com situação pendente. Confirme a situação de cada uma antes de gerar F100/0150.');
       const selected=Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,Number(v.value)]));
       if(municipalData.companyMismatch&&cleanDocument(get('saam-xml-company').value.trim())!==municipalData.control.company)throw Error('O CNPJ no cabeçalho do relatório não corresponde à empresa declarada. Revise a empresa.');
       if(municipalData.isPdf&&(!controlCount.value||!controlTotal.value.trim())&&!noTotal.checked)throw Error('Informe os totais do original ou confirme que não estão disponíveis.');
@@ -384,8 +385,8 @@ function setup(root) {
       if(controlCount.value&&Number(controlCount.value)!==parsed.notes.length)throw Error('Quantidade ativa extraída diverge do lote conferido.');
       if(controlTotal.value.trim()){const v=controlTotal.value.trim().replace(/^R\$\s*/,'').replace(/\s/g,'');const n=Number(v.includes(',')?v.replace(/\./g,'').replace(',','.'):v);if(!Number.isFinite(n)||Math.round(n*100)!==parsed.cents)throw Error('Total bruto extraído diverge do lote conferido.')}
       if(records.length&&!confirm('A importação substituirá a grade atual de F100 e 0150. Deseja continuar?'))return;
-      applyParsed(parsed,'REST municipal');municipalStatus.textContent=parsed.notes.length+' notas ativas importadas; '+parsed.unknownCities+' sem município IBGE validado. Complete os participantes na aba 0150.';get('saam-company').scrollIntoView({behavior:'smooth',block:'start'});
-    }catch(err){municipalStatus.textContent=err.message}};municipalMap.append(mapDetails,reviewHeading,instruction,scroll,nav,scope,controlsWrap,missingP,noTotalP,p,run);
+      applyParsed(parsed,'REST municipal');municipalStatus.textContent=parsed.notes.length+' notas ativas importadas; '+parsed.cancelled+' canceladas/substituídas/inutilizadas excluídas; '+parsed.unknownCities+' sem município IBGE validado. Complete os participantes na aba 0150.';get('saam-company').scrollIntoView({behavior:'smooth',block:'start'});
+    }catch(err){municipalStatus.textContent=err.message}};municipalMap.append(mapDetails,reviewHeading,instruction,summary,scroll,nav,scope,controlsWrap,missingP,noTotalP,p,run);
   }
 
   function applyParsed({notes,ownId,cents,duplicates=0,cancelled=0,outside=0},source){

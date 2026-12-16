@@ -1,4 +1,5 @@
 import {resolveMunicipality} from './municipios.mjs';
+import {classifyStatus,excludedStatus} from './saam-status.mjs?v=20261216';
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const id=v=>String(v??'').trim().toUpperCase().replace(/[.\/-]/g,'');
 const validDoc=v=>/^(?:\d{11}|[A-Z0-9]{12}\d{2})$/.test(v);
@@ -30,13 +31,15 @@ export function parseMunicipalRows(rows,{company,direction='tomados',mapping,cat
  const required=['date',...(!allowMissingNumber?['number']:[]),'participant','name','amount'];
  for(const k of required)if(!Number.isInteger(mapping?.[k])||mapping[k]<0)throw Error('Mapeie todos os campos obrigatórios: '+required.join(', ')+'.');
  const columns=Object.values(mapping).filter(x=>Number.isInteger(x)&&x>=0);if(new Set(columns).size!==columns.length)throw Error('Não use a mesma coluna em dois campos.');
- const notes=[],seen=new Map(),errors=[];let duplicates=0,cancelled=0,outside=0,unknownCities=0;
+ const notes=[],seen=new Map(),errors=[],negativeKeys=new Set();let duplicates=0,cancelled=0,outside=0,unknownCities=0;
+ // If a note is present both as active and cancelled, the negative evidence takes precedence.
+ for(const row of rows){const get=k=>mapping[k]>=0?row[mapping[k]]:'',number=String(get('number')??'').trim(),doc=id(get('participant')),d=date(get('date'));if(mapping.company>=0&&id(get('company'))!==ownId)continue;if(number&&doc&&d&&excludedStatus(get('status')))negativeKeys.add([doc,number,d].join('|'))}
  for(const [i,row] of rows.entries()){
   if(!row.some(v=>String(v??'').trim()))continue;
-  const get=k=>mapping[k]>=0?row[mapping[k]]:'',line=i+2,d=date(get('date')),number=String(get('number')??'').trim(),period=String(get('month')??'').trim(),doc=id(get('participant')),name=String(get('name')??'').trim(),amount=money(get('amount')),status=norm(get('status')),other=id(get('company'));
+  const get=k=>mapping[k]>=0?row[mapping[k]]:'',line=i+2,d=date(get('date')),number=String(get('number')??'').trim(),period=String(get('month')??'').trim(),doc=id(get('participant')),name=String(get('name')??'').trim(),amount=money(get('amount')),status=classifyStatus(get('status')),other=id(get('company'));
   if(mapping.company>=0&&other!==ownId){outside++;continue;}
-  if(status&&/cancelad|substituid|inutiliz/.test(status)){cancelled++;continue;}
-  if(status&&!/^(?:ativa|ativo|normal|emitida|emitido|valida|valido|autorizada|autorizado|regular|n a|ok)$/.test(status)){errors.push('Linha '+line+': situação não reconhecida; revise o relatório.');continue}
+  if(excludedStatus(status)||(number&&negativeKeys.has([doc,number,d].join('|')))){cancelled++;continue;}
+  if(status!=='Ativa'){errors.push('Linha '+line+': situação pendente; confirme como ativa, cancelada, substituída ou inutilizada.');continue}
   if(!d||(!number&&!allowMissingNumber)||(period&&!/^(?:0[1-9]|1[0-2])\/\d{4}$/.test(period))||!validDoc(doc)||doc===ownId||!name||amount===null){errors.push('Linha '+line+': data, número, participante, nome ou valor inválido.');continue}
   const address={city:String(get('city')||''),uf:String(get('uf')||'').toUpperCase(),municipality:String(get('municipality')||''),street:String(get('street')||''),number:String(get('addressNumber')||''),district:String(get('district')||''),complement:String(get('complement')||''),country:'1058'};
   address.municipality=resolveMunicipality(address,catalog).code;if(!address.municipality)unknownCities++;
