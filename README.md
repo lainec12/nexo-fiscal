@@ -31,3 +31,7 @@ O código pode ser público; documentos de clientes devem permanecer privados. A
 
 ## Publicar em novo repositório
 Crie um repositório público vazio chamado `nexo-fiscal` no GitHub. Faça upload desta árvore do projeto **sem modificar o Portal-contabil**, ou configure um remoto apontando somente para o novo repositório. Em Settings → Pages, selecione GitHub Actions; o workflow de publicação é manual, e executa testes primeiro. Nenhum workflow antigo de migração ou atualização foi copiado.
+
+### REST municipal, inclusive foto e print
+
+O fluxo F100/0150 permite importar PDFs textuais, PDFs escaneados, fotos/prints (JPG, PNG, WEBP, BMP), CSV, TSV e planilhas, além dos XMLs/ZIPs. O OCR usa Tesseract.js no navegador e baixa o motor e o idioma português na primeira utilização. Nenhum relatório é enviado a um serviço de OCR. O importador trabalha com cabeçalhos, leiautes tabelados e leitura por linha; campos ausentes exigem confirmação ou preenchimento manual. O Portal Nacional NFS-e pode não exibir o número da nota: a importação aceita essa ausência somente após confirmação explícita, preservando data de emissão e competência e sem fabricar um número. Verifique os dados da empresa, situação de cada documento, valores e abrangência do lote. O município da contraparte deve ser validado pelo código IBGE/cidade e UF ou conferido separadamente.
