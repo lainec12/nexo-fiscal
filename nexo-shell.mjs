@@ -20,9 +20,31 @@ function initSecondary(){
 }
 initSecondary();document.body.classList.add('nexo-ready');
 const nav=document.querySelector('.nexo-sidebar nav'),search=$('nexo-nav-search');
-if(root&&$('menuToggle'))$('menuToggle').onclick=()=>{const open=nav.classList.toggle('show');$('menuToggle').setAttribute('aria-expanded',String(open))};
-const closeMenu=button('Fechar menu',()=>{nav.classList.remove('show');$('menuToggle')?.setAttribute('aria-expanded','false')});closeMenu.className='nexo-close-menu';closeMenu.style.display='none';nav.before(closeMenu);
+const header=document.querySelector('.nexo-sidebar'),top=document.querySelector('.nexo-topbar');
+const brand=header.querySelector('.brand'),searchBox=header.querySelector('.nexo-nav-search'),footerNote=header.querySelector('.nexo-sidebar-bottom');
+const menu=root?$('menuToggle'):top.querySelector('.menu-btn');
+const theme=root?$('themeToggle'):button('☾',()=>{
+ const next=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=next;
+ localStorage.setItem('nexofiscal_theme',next);theme.textContent=next==='dark'?'☀':'☾';
+});
+if(!root){theme.className='theme-btn';theme.setAttribute('aria-label','Alternar modo claro ou escuro');theme.title='Alternar tema';const saved=localStorage.getItem('nexofiscal_theme');if(saved)document.documentElement.dataset.theme=saved;theme.textContent=saved==='dark'?'☀':'☾';}
+menu.textContent='Todas as áreas';menu.classList.add('nexo-directory-toggle');menu.setAttribute('aria-label','Todas as áreas');menu.setAttribute('aria-controls',nav.id);menu.setAttribute('aria-expanded','false');
+const strip=make('nav',null,'nexo-shortcuts');strip.setAttribute('aria-label','Acesso às principais áreas');
+const shortcuts=[['index.html#painel','Início'],['index.html#empresas','Empresas'],['index.html#conferencia-notas','Notas e XML'],['conferencia-tripla.html','Conferência'],['index.html#auditoria-central','Auditoria'],['index.html#saam-f100','F100 / 0150'],['index.html#ferramentas','Ferramentas']];
+for(const [href,label] of shortcuts){const a=link(root&&href.startsWith('index.html#')?href.split('index.html')[1]:'./'+href,label);strip.append(a);}
+const row=make('div',null,'nexo-header-row'),actions=make('div',null,'nexo-header-actions');actions.append(menu,theme);row.append(brand,strip,actions);
+const catalogue=make('div',null,'nexo-catalogue'),panel=make('div',null,'nexo-catalogue-panel'),closeMenu=button('Fechar',()=>setMenu(false));closeMenu.className='nexo-directory-close';
+const catalogueHead=make('div',null,'nexo-catalogue-head');catalogueHead.append(searchBox,closeMenu);panel.append(catalogueHead,nav,footerNote);catalogue.append(panel);header.replaceChildren(row,catalogue);
+function setMenu(open,focus=false){nav.classList.toggle('show',open);menu.setAttribute('aria-expanded',String(open));if(open&&focus)search?.focus();if(!open&&focus)menu.focus()}
+if(root){ /* The original router handles the click; this only adds keyboard and catalogue behavior. */ }
+else menu.onclick=()=>setMenu(!nav.classList.contains('show'));
+menu.addEventListener('click',()=>queueMicrotask(()=>{if(nav.classList.contains('show'))search?.focus()}));
+nav.addEventListener('click',e=>{if(e.target.closest('a'))setMenu(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&nav.classList.contains('show'))setMenu(false,true)});
+document.addEventListener('click',e=>{if(nav.classList.contains('show')&&!header.contains(e.target))setMenu(false)});
 if(search&&nav)search.addEventListener('input',()=>{const q=search.value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();for(const group of nav.querySelectorAll('.nexo-nav-group')){let matches=0;for(const a of group.querySelectorAll('a')){a.hidden=!(a.textContent.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(q));if(!a.hidden)matches++}group.hidden=matches===0}});
+function updateShortcuts(){for(const a of strip.querySelectorAll('a')){const u=new URL(a.href),currentUrl=new URL(location.href);const targetPath=u.pathname.replace(/index\.html$/,'');const herePath=currentUrl.pathname.replace(/index\.html$/,'');let hereHash=currentUrl.hash||'#painel';const active=targetPath===herePath&&(u.hash?u.hash===hereHash:!u.hash);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}}
+updateShortcuts();
 function renderContext(){
  const ctx=$('nexo-context');if(!ctx)return;const c=current();ctx.replaceChildren();
  const cl=make('label','Empresa'),co=make('select');co.setAttribute('aria-label','Empresa de trabalho');co.append(new Option('Selecionar empresa',''),...companies().map(x=>new Option(x.name,x.cnpj)));co.value=c.cnpj;cl.append(co);
@@ -81,5 +103,5 @@ if(form){form.onsubmit=e=>{e.preventDefault();try{const c=saveCompany(Object.fro
  $('nexo-doc-form').onsubmit=async e=>{e.preventDefault();try{const company=selectedCompany(),c=current(),input=$('nexo-doc-file');if(!company)throw Error('Selecione uma empresa.');if(!confirm('Guardar '+input.files.length+' arquivo(s) no navegador para '+company.name+' — '+c.period+'? Documentos permanecem neste dispositivo.'))return;await storeFiles(c,$('nexo-doc-kind').value,input.files);$('nexo-doc-status').textContent='Arquivos guardados.';input.value='';renderDocs()}catch(e){$('nexo-doc-status').textContent=e.message}};
 }
 async function renderDocs(){if(!$('nexo-doc-list'))return;const c=current(),co=selectedCompany();$('nexo-doc-scope').textContent=co?co.name+' · '+c.cnpj+' · '+c.period:'Selecione uma empresa no topo.';try{const a=await documents(c);if(c.cnpj!==current().cnpj||c.period!==current().period)return;$('nexo-doc-list').replaceChildren(a.length?table(['Arquivo','Tipo','Tamanho','Ações'],a.map(d=>[d.name,d.kind,Math.round(d.size/1024)+' KB',button('Remover',async()=>{if(confirm('Remover este arquivo apenas do acervo local?')){await removeDocument(c,d.id);renderDocs()}})])):empty('Nenhum documento guardado nesta competência.'))}catch(e){$('nexo-doc-list').replaceChildren(empty('Acervo indisponível: '+e.message))}}
-function onNavigation(){if(root){const active=nav?.querySelector('[aria-current=page]');if($('nexo-crumb'))$('nexo-crumb').textContent=active?.textContent||'Área fiscal';renderContext();renderCompanies();renderDashboard();renderDocs()}}
-if(root){window.addEventListener('hashchange',onNavigation);window.addEventListener('popstate',onNavigation);document.addEventListener('click',e=>{if(e.target.closest('a[href^="#"]'))queueMicrotask(onNavigation)});}renderContext();renderCompanies();renderDashboard();renderDocs();
+function onNavigation(){updateShortcuts();if(root){const active=nav?.querySelector('[aria-current=page]');if($('nexo-crumb'))$('nexo-crumb').textContent=active?.textContent||'Área fiscal';renderContext();renderCompanies();renderDashboard();renderDocs()}}
+if(root){window.addEventListener('hashchange',onNavigation);window.addEventListener('popstate',onNavigation);document.addEventListener('click',e=>{if(e.target.closest('a[href^="#"]'))queueMicrotask(onNavigation)});}onNavigation();if(!root){renderContext();renderCompanies();renderDashboard();renderDocs();}
